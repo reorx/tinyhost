@@ -128,6 +128,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /_/api/v1/apps", s.auth(s.apps))
 	mux.HandleFunc("GET /_/api/v1/apps/{slug}", s.auth(s.info))
 	mux.HandleFunc("GET /_/api/v1/apps/{slug}/versions", s.auth(s.versions))
+	mux.HandleFunc("GET /_/api/v1/apps/{slug}/versions/{n}/archive", s.auth(s.downloadVersion))
 	mux.HandleFunc("POST /_/api/v1/apps/{slug}/deploys", s.auth(s.deploy))
 	mux.HandleFunc("POST /_/api/v1/apps/{slug}/data", s.auth(s.data))
 	mux.HandleFunc("DELETE /_/api/v1/apps/{slug}/data", s.auth(s.data))

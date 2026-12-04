@@ -194,3 +194,34 @@ type AppPreviewResult struct {
 type AppPreviewsResult struct {
 	Previews []AppPreview `json:"previews"`
 }
+
+// ExportManifest is .tinyhost/export.json, the first entry of a version
+// download. Files are in archive order; see docs/json-output.md「版本下载」.
+type ExportManifest struct {
+	Format        int                 `json:"format"`
+	ServerVersion string              `json:"server_version"`
+	ExportedAt    int64               `json:"exported_at"`
+	App           ExportApp           `json:"app"`
+	Version       Version             `json:"version"`
+	Overlays      []Overlay           `json:"overlays"`
+	Files         []bundle.ExportFile `json:"files"`
+}
+
+type ExportApp struct {
+	Slug       string `json:"slug"`
+	Title      string `json:"title"`
+	Visibility string `json:"visibility"`
+	MainURL    string `json:"main_url"`
+}
+
+// PullResult is the local output of tinyhost pull. Files and Size count the
+// merged view; Shadowed counts files saved under .tinyhost/shadowed/.
+type PullResult struct {
+	App      string `json:"app"`
+	Version  int    `json:"version"`
+	Kind     string `json:"kind"`
+	Dir      string `json:"dir"`
+	Files    int    `json:"files"`
+	Size     int64  `json:"size"`
+	Shadowed int    `json:"shadowed"`
+}

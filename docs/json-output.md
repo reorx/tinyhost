@@ -12,6 +12,7 @@
 | GET | `/apps` | 无 | 200 `AppsResult` | unauthorized |
 | GET | `/apps/{slug}` | 无 | 200 `AppDetail` | app_not_found |
 | GET | `/apps/{slug}/versions` | 无 | 200 `VersionsResult` | app_not_found |
+| GET | `/apps/{slug}/versions/{n}/archive` | 无；`{n}` 为正整数或 `current` | 200 tar.gz 下载流（见「版本下载」） | app_not_found, download_forbidden, bad_request, version_not_found |
 | POST | `/apps/{slug}/deploys` | tar.gz；query 见下 | 201 `DeployResult` | slug_invalid, slug_taken, app_not_found, bad_bundle, too_large, bad_request |
 | POST | `/apps/{slug}/data` | tar.gz；必填 query `dir`，可选 `message` | 201 `DeployResult` | app_not_found, overlay_conflict, bad_bundle, too_large |
 | DELETE | `/apps/{slug}/data` | 必填 query `dir`，可选 `message`；无 body | 201 `DeployResult` | app_not_found, overlay_conflict, overlay_not_found |
@@ -110,13 +111,14 @@ DTO `Error` 包含 `ErrorDetail`：
 | slug_taken | 409 | `created_by: string`、`created_at: integer`、`deleted: boolean` 说明占用者及回收站状态 |
 | slug_invalid | 400 | slug 长度 3–40，小写字母/数字/连字符，首尾非连字符，无 --，不得使用保留字 |
 | not_creator | 403 | 只有创建者能删除；message 包含创建者 ID |
+| download_forbidden | 403 | 下载的不是公开 App，也不是调用者创建的 App；hint 提示请 Owner 在后台下载 |
 | bad_bundle | 400 | tar.gz、manifest、文件类型或路径不安全，或 App 包没有 index.html |
 | too_large | 413 | 上传大小、条目或元数据超限 |
 | overlay_conflict | 409 | 与已有目录嵌套；`existing_dirs: string[]` 列出已有目录 |
 | overlay_conflict | 400 | 目录格式非法；无 existing_dirs |
 | overlay_not_found | 404 | 要撤掉的覆盖目录不存在 |
-| version_not_found | 404 | promote 目标不存在、非正整数或已被清理 |
-| bad_request | 400 | 非法 visibility、JSON 格式错误或多余 JSON 内容 |
+| version_not_found | 404 | promote 目标不存在、非正整数或已被清理；下载的版本不存在、已被清理，或 `current` 时 App 还没有主入口 |
+| bad_request | 400 | 非法 visibility、JSON 格式错误或多余 JSON 内容；下载的 `{n}` 不是正整数或 `current` |
 | internal_error | 500 | 服务端内部错误；细节只进服务端日志 |
 
 ## CLI --json
@@ -222,3 +224,63 @@ App 预览必须指定已有 App。ttl 默认 24h，接受 1h–168h。三个新
 `DeployResult` 和 `Version` 新增可选来源字段 rollback_of（版本号）和 preview（哈希）。rollback 与 publish 都生成 kind=app 的版本并更新主入口，使用目标 App 包和操作当时主入口的数据覆盖层。重复操作遇到同一包层返回 409 `already_current`。未知目标返回 404，发布过期预览返回 410 `preview_expired`。普通部署和后续数据版本省略来源字段。
 
 `/<slug>@<hash>/` 按 App 可见性鉴权，预览包叠加每次请求时主入口的数据。公开响应使用 no-cache，私有响应使用 private, no-cache。过期立即返回 410，过期满七天后的 GC 删除记录，链接返回 404。
+
+## 版本下载
+
+`GET /apps/{slug}/versions/{n}/archive` 下载一个版本的全部文件。`{n}` 是不带前导零的正整数，或 `current`（主入口当前指向的版本）。只接受 Bearer token；Agent 只能下载公开（`visibility=public`）的 App 和自己创建的 App（`created_by` 等于调用者的 client ID），Owner 在后台建的私有 App 也不行。检查顺序：token（401 unauthorized）→ App 存在且不在回收站（404 app_not_found）→ 权限（403 download_forbidden）→ `{n}` 格式（400 bad_request）→ 版本存在（404 version_not_found，包括已被 GC 清理的数据版本，以及 `current` 时 App 还没有主入口）。错误仍是 `Error` JSON，带 `X-Tinyhost-Version`。
+
+成功时 200，响应体是边打包边发送的 tar.gz，没有 Content-Length：
+
+| 响应头 | 值 |
+|---|---|
+| `Content-Type` | `application/gzip` |
+| `Content-Disposition` | `attachment; filename="<slug>-v<N>.tar.gz"`，N 是实际版本号（`current` 也写解析后的号） |
+| `Cache-Control` | `no-store` |
+| `X-Tinyhost-Version` | 服务端构建版本 |
+
+HEAD 返回同样的状态和响应头，不打包，也不记审计。GET 在开始发送前记一条审计 `app.downloaded`，actor 为 client ID，detail 为 `{"format":"tar.gz","version":N}`；后台下载用同一个 action，actor 为 `owner`，format 为 `zip`。这个事件不在默认通知列表里。发送途中出错（例如 blob 被 GC 删除或损坏）时服务端直接断开连接，客户端会读到传输错误或通不过校验的包，必须丢弃已收到的内容。没有断点续传。
+
+### 包格式（format 1）
+
+tar.gz 和后台的 zip 条目完全相同，没有外壳目录，每个条目都是普通文件（mode 0644，mtime 为版本的 created_at），不写目录条目。顺序：
+
+1. `.tinyhost/export.json`：`ExportManifest`，2 空格缩进。
+2. `tinyhost.json`：由版本的 manifest 还原，`app` 写 App 当前的 slug，`title`、`data` 照抄，空的省略，2 空格缩进。解开的目录可以直接 `tinyhost deploy` 回去，`.tinyhost/` 是隐藏目录，发布时会被跳过。
+3. 合并视图，按路径的字节序排序：访问 `/<slug>@vN/` 实际能取到的文件。App 包里不在任何覆盖目录下的文件（source `app`），加上各覆盖目录的文件（source `overlay`）。
+4. `.tinyhost/shadowed/<原路径>`，按原路径排序：App 包里落在覆盖目录下、因此访问不到的文件（source `shadowed`）。
+
+`ExportManifest`：
+
+```json
+{
+  "format": 1,
+  "server_version": "0.3.0",
+  "exported_at": 1796342400,
+  "app": {"slug": "demo", "title": "报告", "visibility": "public", "main_url": "https://tinyhost.space/demo/"},
+  "version": {"number": 3, "kind": "data", "data_dir": "data/", "message": "新数据", "created_by": "c_example", "created_at": 1796342000, "current": true},
+  "overlays": [{"dir": "data/", "pushed_by": "c_example", "pushed_at": 1796342000}],
+  "files": [
+    {"path": "data/a.json", "size": 20, "sha256": "<64 位小写十六进制>", "source": "overlay"},
+    {"path": "index.html", "size": 120, "sha256": "<64 位小写十六进制>", "source": "app"},
+    {"path": "data/a.json", "size": 3, "sha256": "<64 位小写十六进制>", "source": "shadowed"}
+  ]
+}
+```
+
+- `format` 目前是 1，读包方遇到不认识的值要拒绝。`exported_at` 是打包时间。
+- `version` 是 `Version`（同 versions 接口，含可选的 rollback_of、preview），`current` 表示打包时它是否是主入口。
+- `overlays` 是 `Overlay` 数组，没有时为 `[]`。
+- `files` 的顺序就是包内条目的顺序，不含 `tinyhost.json` 和 `export.json` 本身。shadowed 的 `path` 是原路径，包内条目名是 `.tinyhost/shadowed/` 加原路径。路径的规则和上传相同（不以 `/` 开头，不含空段、`.`、`..`、反斜杠、NUL，不含点开头的段，`.well-known` 除外），覆盖目录下的路径最长 1024 字节。
+- 不包含 App ID、token、会话、预览链接、操作记录或其他 App 的信息。
+
+读包方（`bundle.ReadExport`）要求第一个条目是 export.json（最大 16MiB）、条目和清单一一对应、只有普通文件、没有重复，逐个核对 size 和 sha256，并读到 gzip 流的末尾以发现截断。
+
+### `tinyhost pull --json`
+
+`PullResult`：
+
+```json
+{"app":"demo","version":3,"kind":"data","dir":"/home/agent/demo-v3","files":12,"size":48211,"shadowed":1}
+```
+
+`app` 是 slug，`version` 是实际下载的版本号，`kind` 同 `Version.kind`，`dir` 是输出目录的绝对路径，`files` 和 `size` 统计合并视图（不含 tinyhost.json 和 `.tinyhost/`），`shadowed` 是 `.tinyhost/shadowed/` 下的文件数。
