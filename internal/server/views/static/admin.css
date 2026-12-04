@@ -631,7 +631,9 @@ body.site { background: var(--bg); }
   .tbl tr.is-current { background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface)); }
   .tbl tr.is-current td { background: none; }
   .msg { order: 1; max-width: none; font-size: 0.875rem; color: var(--text); }
-  .row-actions { order: 2; text-align: left; margin-top: 6px; }
+  .row-actions { order: 2; text-align: left; margin-top: 6px; margin-bottom: -6px; }
+  /* left-aligned actions wrap onto several lines: space them right and below, not left */
+  .row-actions > * { margin: 0 6px 6px 0; }
   .row-actions .btn-sm { min-height: 34px; }
   .tbl-audit td.primary { font-size: 0.875rem; }
   .detail { max-width: none; }

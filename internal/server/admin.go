@@ -95,6 +95,7 @@ func (s *Server) adminHandler() http.Handler {
 	}
 	// Not in the loop above: consoleAppAction caps the body at 16KiB.
 	mux.HandleFunc("POST /apps/{slug}/upload", s.consoleUpload)
+	mux.HandleFunc("GET /apps/{slug}/versions/{n}/download", s.consoleDownload)
 	mux.HandleFunc("GET /trash", s.consoleTrash)
 	mux.HandleFunc("POST /trash/{id}/restore", s.consoleTrashAction)
 	mux.HandleFunc("POST /trash/{id}/purge", s.consoleTrashAction)

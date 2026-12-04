@@ -84,6 +84,7 @@
         <td class="nowrap"><time data-ts="{{.CreatedAt}}">{{.CreatedAt}}</time></td>
         <td class="full row-actions">
           <a class="btn btn-sm" href="{{.URL}}" target="_blank" rel="noopener">打开{{template "i-external"}}</a>
+          <a class="btn btn-sm" href="/apps/{{$.App.Slug}}/versions/{{.Number}}/download" download>下载{{template "i-download"}}</a>
           {{if not .Current}}<form action="/apps/{{$.App.Slug}}/promote" method="post"><input type="hidden" name="version" value="{{.Number}}"><button class="btn btn-sm">设为主入口</button></form>
           <form action="/apps/{{$.App.Slug}}/rollback" method="post" data-confirm="使用 v{{.Number}} 的 App 包和主入口当前的数据，生成新版本并设为主入口？"><input type="hidden" name="version" value="{{.Number}}"><button class="btn btn-sm">回滚到此版本</button></form>
           <form action="/apps/{{$.App.Slug}}/versions/{{.Number}}/delete" method="post" data-confirm="删除 v{{.Number}}？这个版本的链接会变成 404，内容会被清理。"><button class="btn btn-sm btn-danger">删除</button></form>{{end}}
