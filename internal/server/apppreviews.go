@@ -74,7 +74,8 @@ func (s *Server) listAppPreviews(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
-func (s *Server) appPreviewContent(w http.ResponseWriter, r *http.Request, a *store.App, hash, rest string) {
+func (s *Server) appPreviewContent(w http.ResponseWriter, r *http.Request, meta contentMeta, rest string) {
+	a, hash := meta.app, meta.ref.Preview
 	if a.Visibility == "public" {
 		w.Header().Set("Cache-Control", "no-cache")
 	}
@@ -88,14 +89,14 @@ func (s *Server) appPreviewContent(w http.ResponseWriter, r *http.Request, a *st
 		return
 	}
 	if p.ExpiresAt <= s.now().Unix() {
-		s.expiredPreview(w, r, p.ExpiresAt, a.Slug)
+		s.expiredPreview(w, r, p.ExpiresAt, a.Slug, meta.digest)
 		return
 	}
 	if p.Layer == nil {
 		http.NotFound(w, r)
 		return
 	}
-	v := &store.Version{BaseLayer: *p.Layer}
+	v := &store.Version{BaseLayer: *p.Layer, Manifest: p.Manifest}
 	if a.CurrentVersion != nil {
 		current, err := s.Store.ResolveVersion(a.ID, 0)
 		if err != nil {
@@ -104,7 +105,8 @@ func (s *Server) appPreviewContent(w http.ResponseWriter, r *http.Request, a *st
 		}
 		v.Overlays = current.Overlays
 	}
-	s.resolveContent(w, r, v, rest, 0)
+	meta.version = v
+	s.resolveContent(w, r, meta, rest)
 }
 
 func readMutationJSON(w http.ResponseWriter, r *http.Request, req any, optional bool) bool {

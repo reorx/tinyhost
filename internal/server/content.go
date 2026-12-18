@@ -27,12 +27,14 @@ func (s *Server) content(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/robots.txt" {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		for _, bot := range strings.Fields("TelegramBot Twitterbot Discordbot Slackbot Slackbot-LinkExpanding facebookexternalhit Facebot WhatsApp LinkedInBot Applebot Pinterestbot Bluesky vkShare SkypeUriPreview") {
+			fmt.Fprintf(w, "User-agent: %s\nAllow: /\nDisallow: /_/api/\n\n", bot)
+		}
 		_, _ = w.Write([]byte("User-agent: *\nDisallow: /\n"))
 		return
 	}
 	segment, rest, hasSlash := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	ref, err := slug.ParseRef(segment)
-	name, number := ref.Name, ref.Version
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -45,6 +47,13 @@ func (s *Server) content(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, location, 301)
 		return
 	}
+	s.appContent(w, r, contentMeta{segment: segment, ref: ref}, rest)
+}
+
+// Both page and image requests pass through the same authorization and version checks.
+func (s *Server) appContent(w http.ResponseWriter, r *http.Request, meta contentMeta, rest string) {
+	ref := meta.ref
+	name, number := ref.Name, ref.Version
 	a, err := s.Store.SlugOwner(name)
 	if err != nil {
 		s.internal(w, err)
@@ -55,6 +64,10 @@ func (s *Server) content(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.Slug != name {
+		if meta.digest != "" {
+			http.NotFound(w, r)
+			return
+		}
 		newSegment := a.Slug
 		if number != 0 {
 			newSegment += fmt.Sprintf("@v%d", number)
@@ -79,7 +92,7 @@ func (s *Server) content(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !ok {
-			if r.Header.Get("Sec-Fetch-Mode") == "navigate" || strings.Contains(r.Header.Get("Accept"), "text/html") {
+			if meta.digest == "" && (r.Header.Get("Sec-Fetch-Mode") == "navigate" || strings.Contains(r.Header.Get("Accept"), "text/html")) {
 				http.Redirect(w, r, strings.TrimRight(s.Config.AdminURL, "/")+"/view-auth?next="+url.QueryEscape(r.URL.RequestURI()), 302)
 			} else {
 				http.Error(w, "需要登录", 401)
@@ -88,8 +101,9 @@ func (s *Server) content(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Cache-Control", "private, no-cache")
 	}
+	meta.app = a
 	if ref.Preview != "" {
-		s.appPreviewContent(w, r, a, ref.Preview, rest)
+		s.appPreviewContent(w, r, meta, rest)
 		return
 	}
 	v, err := s.Store.ResolveVersion(a.ID, number)
@@ -105,27 +119,35 @@ func (s *Server) content(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	s.resolveContent(w, r, v, rest, number)
+	meta.version = v
+	s.resolveContent(w, r, meta, rest)
 }
 
-func (s *Server) resolveContent(w http.ResponseWriter, r *http.Request, v *store.Version, rest string, number int) {
+func validContentPath(rest string) bool {
 	// URL.Path is already decoded by net/http; never decode a second time.
 	// Reject traversal instead of normalizing across the app's URL boundary.
 	if strings.ContainsAny(rest, "\\\x00") {
-		http.NotFound(w, r)
-		return
+		return false
 	}
 	for _, part := range strings.Split(rest, "/") {
 		if part == ".." || (strings.HasPrefix(part, ".") && part != ".well-known") {
-			http.NotFound(w, r)
-			return
+			return false
 		}
 	}
-	clean := strings.TrimPrefix(path.Clean("/"+rest), "/")
-	if clean == "tinyhost.json" {
+	return strings.TrimPrefix(path.Clean("/"+rest), "/") != "tinyhost.json"
+}
+
+func (s *Server) resolveContent(w http.ResponseWriter, r *http.Request, meta contentMeta, rest string) {
+	v := meta.version
+	if !validContentPath(rest) {
 		http.NotFound(w, r)
 		return
 	}
+	if meta.digest != "" {
+		s.fileOGImage(w, r, meta, rest)
+		return
+	}
+	clean := strings.TrimPrefix(path.Clean("/"+rest), "/")
 	if rest == "" || strings.HasSuffix(rest, "/") {
 		clean = path.Join(clean, "index.html")
 	}
@@ -169,7 +191,7 @@ func (s *Server) resolveContent(w http.ResponseWriter, r *http.Request, v *store
 		}
 		status = 404
 	}
-	s.serveFile(w, r, file, number, status)
+	s.serveFile(w, r, file, meta, status)
 }
 func contentType(name string) string {
 	extra := map[string]string{
@@ -190,7 +212,7 @@ func contentType(name string) string {
 	}
 	return value
 }
-func (s *Server) serveFile(w http.ResponseWriter, r *http.Request, file *store.File, number, status int) {
+func (s *Server) serveFile(w http.ResponseWriter, r *http.Request, file *store.File, meta contentMeta, status int) {
 	data, err := s.Blobs.Open(file.Blob)
 	if err != nil {
 		s.internal(w, err)
@@ -201,7 +223,7 @@ func (s *Server) serveFile(w http.ResponseWriter, r *http.Request, file *store.F
 	w.Header().Set("ETag", `"`+file.Blob+`"`)
 	if w.Header().Get("Cache-Control") == "private, no-cache" {
 		// Viewer-authorized responses must never enter shared caches.
-	} else if number == 0 {
+	} else if meta.ref.Version == 0 {
 		w.Header().Set("Cache-Control", "no-cache")
 	} else {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
@@ -215,6 +237,10 @@ func (s *Server) serveFile(w http.ResponseWriter, r *http.Request, file *store.F
 		if r.Method != "HEAD" {
 			_, _ = data.WriteTo(w)
 		}
+		return
+	}
+	if strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
+		s.serveHTML(w, r, meta, file, data)
 		return
 	}
 	http.ServeContent(w, r, file.Path, time.Time{}, data)

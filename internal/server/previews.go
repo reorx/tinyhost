@@ -100,9 +100,13 @@ func (s *Server) previewContent(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method Not Allowed", 405)
 		return
 	}
-	w.Header().Set("Cache-Control", "no-cache")
 	value, rest, slash := strings.Cut(strings.TrimPrefix(r.URL.Path, "/_p/"), "/")
-	p, err := s.Store.PreviewByToken(value)
+	s.previewFiles(w, r, contentMeta{segment: value}, rest, slash)
+}
+
+func (s *Server) previewFiles(w http.ResponseWriter, r *http.Request, meta contentMeta, rest string, slash bool) {
+	w.Header().Set("Cache-Control", "no-cache")
+	p, err := s.Store.PreviewByToken(meta.segment)
 	if err != nil {
 		s.internal(w, err)
 		return
@@ -112,7 +116,7 @@ func (s *Server) previewContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.ExpiresAt <= s.now().Unix() {
-		s.expiredPreview(w, r, p.ExpiresAt, "")
+		s.expiredPreview(w, r, p.ExpiresAt, "", meta.digest)
 		return
 	}
 	if !slash {
@@ -127,10 +131,15 @@ func (s *Server) previewContent(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	s.resolveContent(w, r, &store.Version{BaseLayer: *p.Layer}, rest, 0)
+	meta.version = &store.Version{BaseLayer: *p.Layer}
+	s.resolveContent(w, r, meta, rest)
 }
 
-func (s *Server) expiredPreview(w http.ResponseWriter, r *http.Request, expires int64, app string) {
+func (s *Server) expiredPreview(w http.ResponseWriter, r *http.Request, expires int64, app, digest string) {
+	if digest != "" {
+		w.WriteHeader(http.StatusGone)
+		return
+	}
 	w.Header().Set("Content-Security-Policy", trustedAppsPageCSP)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusGone)

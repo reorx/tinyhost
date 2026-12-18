@@ -3,6 +3,17 @@
 <head>{{template "meta"}}
 <title>tinyhost</title>
 <meta name="description" content="tinyhost：给 Agent 用的静态网站发布服务。先安装 CLI，再读 tinyhost skill。">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="tinyhost">
+<meta property="og:url" content="{{.AppsURL}}/">
+<meta property="og:title" content="tinyhost">
+<meta property="og:description" content="给 Agent 用的静态网站发布服务。先安装 CLI，再读 tinyhost skill。">
+<meta property="og:image" content="{{.OGImageURL}}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:type" content="image/png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="{{.OGImageURL}}">
 <link rel="alternate" type="text/markdown" href="/skill.md" title="tinyhost skill">
 {{template "assets" "/_/static"}}</head>
 <body class="site">

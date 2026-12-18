@@ -43,6 +43,8 @@
   - M2（`user_version=2`）新增授权申请、会话、查看票据、settings、`slug_redirects`。`PollDevice` 在一个事务里创建并消费 client。`SlugOwner` 同时查现名和历史跳转；`CreateApp` 上的插入触发器阻止复用旧 slug。
   - M3（`user_version=3`）新增 `previews`，在 `previews.go`：按 (client, local_key) 唯一，`CommitPreview` 原子替换层和到期时间。GC 先把过期预览的 layer 置 NULL，七天后删除整行；孤儿层的两处判断（`OrphanLayers` / `DeleteOrphanLayer`）都要把 `previews.layer` 算作引用。`Store.Open` 会把新建和已有的数据库设为 0600。
   - v4 增加 `app_previews` 以及版本来源 `rollback_of`、`preview`。`apppreviews.go` 按 App 和包摘要续期，保存完整摘要检查短哈希碰撞。rollback、publish 和 deploy 在一个事务里读取主入口的覆盖层并生成版本。两种预览都计入 GC 的层引用。
+- `internal/og` 解析 HTML 前 256 KiB，按字节偏移补缺失的 OG / Twitter 标签，把相对图片和页面 URL 补成绝对地址。纯 Go PNG 卡片使用内嵌 GB2312 字体和摘要 LRU，CLI 不引入该包。
+- `internal/server/og.go` 只改 200 HTML 响应，下载仍读原 blob。`/_/og/` 在读缓存前复用内容鉴权和预览到期检查，临时预览不读取 source。`/robots.txt` 仅放行社交预览爬虫，排除 API，保留 noindex。
 - `internal/distribution`：`/_/dl/` 下载代理，只提供当前版本 `checksums.txt` 里列出的单段文件名；从远端下载、命中缓存、读本地 `--dl-dir` 时都校验 SHA-256，临时文件校验通过后才 rename。远端缓存在 `<data-dir>/dl/<version>/`。`scripts/dist.sh`（`make dist VERSION=…`）生成六个平台的 CLI 包（Windows 是 zip，其余 tar.gz）、linux amd64/arm64 与 darwin arm64 的服务端包和统一的 checksums；文件名里的版本不带 `v`，macOS 上打包用 `COPYFILE_DISABLE=1` 避免 AppleDouble 混进包里。`scripts/accept-install.sh` 在全新的 HOME 里验证安装、skill 和 login（验收 6）。
 - `internal/notify`：容量 100 的异步队列，默认事件 `device.requested` / `app.created` / `app.deployed` / `app.rolled_back` / `app.preview_published`；ntfy 和 webhook 每个请求 10 秒超时、不重试，队列满或发送失败只记日志。事件消息的组装和回调接线在 `cmd/tinyhost-server/notify.go`。`device.requested` 的 detail 里不能放 device_code（它是秘密）。
 - `internal/api`：HTTP API 和 CLI `--json` 共用的 DTO，接口契约见 `docs/json-output.md`。CLI 直接输出这些 DTO，不输出 store 的模型。

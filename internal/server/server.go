@@ -16,6 +16,7 @@ import (
 	"github.com/reorx/tinyhost/internal/api"
 	"github.com/reorx/tinyhost/internal/blob"
 	"github.com/reorx/tinyhost/internal/distribution"
+	"github.com/reorx/tinyhost/internal/og"
 	"github.com/reorx/tinyhost/internal/store"
 	"github.com/reorx/tinyhost/internal/token"
 	"github.com/reorx/tinyhost/internal/version"
@@ -67,6 +68,9 @@ type Server struct {
 	lifecycle sync.RWMutex
 	rateMu    sync.Mutex
 	rates     map[string]rateBucket
+	ogOnce    sync.Once
+	renderer  *og.Renderer
+	ogErr     error
 }
 
 func (s *Server) now() time.Time {
@@ -183,6 +187,10 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if s.distribution(w, r, downloads) {
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/_/og/") {
+			s.ogImage(w, r)
 			return
 		}
 		if r.URL.Path == "/_/auth" && (r.Method == "GET" || r.Method == "HEAD") {

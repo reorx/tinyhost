@@ -27,6 +27,8 @@ In cloud environments, a securely supplied `TINYHOST_TOKEN` overrides saved cred
 
 Use a directory containing `index.html`, or pass one HTML file (uploaded as index.html). Keep assets relative: `./app.js`, `./assets/site.css`, `data/sales.json`. The same files appear under `/slug/`, `/slug@vN/`, `/slug@hash/` and `/_p/token/`; root-relative URLs such as `/assets/app.js` break under those prefixes. Use hash routing for SPAs. JSON files are a convenient data source.
 
+For public HTML pages, tinyhost fills in missing Open Graph and Twitter Card metadata and generates a preview card when the page supplies no image. To use your own cover, add `<meta property="og:image" content="./cover.png">` in the head (prefer PNG, JPEG or WebP over SVG). The server preserves existing nonempty tags and resolves relative image and page URLs to absolute URLs in the response. Downloads keep the original files.
+
 Before upload, deploy, data push and preview warn about root-relative references with file, line and source text. Fix them to relative paths; warnings do not block uploads. Scanning is bounded (text files up to 1 MiB, five findings per file, twenty overall), so a clean scan is not a guarantee that every runtime URL works. Dotfiles, node_modules and symlinks are excluded except .well-known. Maximum upload: 50 MiB and 1000 files by default; the server may set different limits.
 
 Optional `tinyhost.json` in the App root:
