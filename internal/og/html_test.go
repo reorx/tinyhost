@@ -3,6 +3,7 @@ package og
 import (
 	"bytes"
 	"math/rand"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -13,6 +14,66 @@ var page = PageMeta{
 	FallbackDesc:  "demo",
 	SiteName:      "tinyhost",
 	DefaultImage:  "https://host/_/og/default.png",
+}
+
+// Behavior: Unconditional theme colors take priority and only #rgb and #rrggbb are recognized.
+func TestThemeColorUsesFirstUnconditionalOrFirstConditional(t *testing.T) {
+	for input, want := range map[string]string{
+		`<meta name=theme-color media=screen content="#aBc"><meta name=theme-color content="#DDEEFf"><meta name=theme-color content="#000">`: "#ddeeff",
+		`<meta name=THEME-COLOR media=screen content=" #aBc "><meta name=theme-color media=print content="#123">`:                            "#aabbcc",
+		`<meta name=theme-color content="#ff0000ff">`:                                           "",
+		`<meta name=theme-color content="abcdef">`:                                              "",
+		`<meta name=theme-color content="#ggg">`:                                                "",
+		`<meta name=theme-color content="red"><meta name=theme-color content="#111">`:           "",
+		`<meta name=theme-color content=""><meta name=theme-color content="#222">`:              "",
+		`<meta name=theme-color media="" content="#123"><meta name=theme-color content="#456">`: "#445566",
+	} {
+		if got := Extract([]byte("<head>" + input)).ThemeColor; got != want {
+			t.Errorf("%s: got %q, want %q", input, got, want)
+		}
+	}
+}
+
+// Behavior: Touch icons precede ordinary icons in document order, keeping original URLs.
+func TestIconsSkipInlineAndVectorImagesAndIgnoreBody(t *testing.T) {
+	html := `<head><link rel="shortcut ICON" href="../a.png?foo=1&amp;b=2">
+		<link rel=icon href="foo.SVG?rev=2"><link rel=icon href="DATA:image/png,abc">
+		<link rel=apple-touch-icon href=tiny.webp><link rel=mask-icon href=mask.png>
+		<link rel=icon href="https://cdn.example/pic.jpg"><link rel=apple-touch-icon href="/big.png">
+		<link rel=icon type="image/svg+xml" href="vector"><link rel=icon href="">
+		<template><link rel=icon href=fake></template></head><body><link rel=icon href=body>`
+	want := []string{"tiny.webp", "/big.png", "../a.png?foo=1&b=2", "https://cdn.example/pic.jpg"}
+	if got := Extract([]byte(html)).Icons; !slices.Equal(got, want) {
+		t.Fatalf("icons %q, want %q", got, want)
+	}
+}
+
+// Behavior: The preview reads exactly the final Open Graph fields, including image aliases.
+func TestReadSharedReadsThePatchedDocument(t *testing.T) {
+	for _, key := range []string{"og:image", "og:image:url", "og:image:secure_url", "twitter:image"} {
+		input := `<head><meta name=twitter:title content="Ignored"><meta property=og:title content="A &amp; B">
+			<meta name=description content="two words"><meta property=og:site_name content="My Site">
+			<meta property="` + key + `" content="pic.jpg?a=1&amp;b=2"></head>`
+		got := ReadShared([]byte(rewrite(t, input, nil)))
+		want := Shared{"A & B", "two words", "My Site", page.CanonicalURL + "pic.jpg?a=1&b=2"}
+		if got != want {
+			t.Errorf("%s: got %+v, want %+v", key, got, want)
+		}
+	}
+	fallback := Shared{page.FallbackTitle, page.FallbackDesc, page.SiteName, page.DefaultImage}
+	if got := ReadShared([]byte(rewrite(t, "<head></head>", nil))); got != fallback {
+		t.Fatal(got)
+	}
+}
+
+// Behavior: Inserting tags can push the author's Open Graph title past
+// the scan limit of the original prefix. It is still part of the response.
+func TestReadSharedIncludesTagsShiftedByRewrite(t *testing.T) {
+	input := "<head>" + strings.Repeat(" ", HeadScanLimit-80) + `<meta property="og:title" content="Author"></head>`
+	out, _ := Rewrite([]byte(input), page, nil)
+	if got := ReadShared(out); got.Title != "Author" {
+		t.Fatal(got)
+	}
 }
 
 func rewrite(t *testing.T, input string, probe func(string) *ImageInfo) string {

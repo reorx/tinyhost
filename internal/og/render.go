@@ -31,6 +31,8 @@ type pair [2]typeface
 
 type faces struct {
 	brand, title, desc, path, badge pair
+	poster, compact, posterDesc     pair
+	initial, iconTitle, iconDesc    pair
 }
 
 func (f *faces) load() error {
@@ -48,6 +50,12 @@ func (f *faces) load() error {
 		{&f.desc, goregular.TTF, 28},
 		{&f.path, gomono.TTF, 22},
 		{&f.badge, gobold.TTF, 21},
+		{&f.poster, gobold.TTF, 128},
+		{&f.compact, gobold.TTF, 88},
+		{&f.posterDesc, gobold.TTF, 34},
+		{&f.initial, gobold.TTF, 170},
+		{&f.iconTitle, gobold.TTF, 68},
+		{&f.iconDesc, gobold.TTF, 30},
 	} {
 		latin, err := opentype.Parse(spec.data)
 		if err != nil {
@@ -116,43 +124,87 @@ func (l line) draw(dst draw.Image, x, y int, ink *image.Uniform) {
 	}
 }
 
+func closing(ch rune) bool {
+	return strings.ContainsRune("，。、：；！？）》」』”’…】〕〉,.!?:;)>]}\"'", ch)
+}
+
+// Prefer word boundaries, but allow breaking inside a long word. Only
+// consider positions before visible, non-closing characters so that trimming
+// whitespace cannot expose a punctuation mark on the next line.
+func breakAt(l line, n int) int {
+	fallback := 0
+	for i := n; i > 0; i-- {
+		if unicode.IsSpace(l[i].ch) || closing(l[i].ch) {
+			continue
+		}
+		if fallback == 0 {
+			fallback = i
+		}
+		prev := l[i-1].ch
+		if unicode.IsSpace(prev) || unicode.Is(unicode.Han, prev) || prev == '-' || prev == '/' || closing(prev) {
+			return i
+		}
+	}
+	return fallback
+}
+
 func (p pair) wrap(s string, width, rows int) []line {
 	var lines []line
 	left := p.glyphs(s)
-	for len(left) > 0 {
+	for len(left) > 0 && len(lines) < rows {
 		var w fixed.Int26_6
-		n, boundary := 0, 0
+		n := 0
 		for n < len(left) && w+left[n].advance <= fixed.I(width) {
-			ch := left[n].ch
 			w += left[n].advance
 			n++
-			if unicode.IsSpace(ch) || unicode.Is(unicode.Han, ch) || ch == '-' {
-				boundary = n
-			}
 		}
 		if n == len(left) {
 			return append(lines, left)
 		}
-		if len(lines)+1 == rows {
-			dots := p.glyphs("…")
-			for n > 0 && w+dots.width() > fixed.I(width) {
-				n--
-				w -= left[n].advance
+		if len(lines)+1 < rows {
+			next := n
+			for next < len(left) && unicode.IsSpace(left[next].ch) {
+				next++
 			}
-			return append(lines, append(left[:n].trim(), dots...))
+			if cut := breakAt(left, next); cut > 0 {
+				lines = append(lines, left[:cut].trim())
+				left = left[cut:]
+				continue
+			}
 		}
-		if boundary > 0 && !unicode.IsSpace(left[n].ch) {
-			n = boundary
+		// Last row, or a punctuation run that cannot fit even on a fresh line.
+		dots := p.glyphs("…")
+		for n > 0 && w+dots.width() > fixed.I(width) {
+			n--
+			w -= left[n].advance
 		}
-		n = max(n, 1)
-		lines = append(lines, left[:n].trim())
-		left = left[n:].trim()
+		if n > 0 {
+			lines = append(lines, append(left[:n].trim(), dots...))
+		}
+		break
 	}
 	return lines
 }
 
-func ink(rgb uint32) *image.Uniform {
-	return image.NewUniform(color.RGBA{uint8(rgb >> 16), uint8(rgb >> 8), uint8(rgb), 255})
+func (p pair) wrapTitle(c Card, width, rows int) []line {
+	if lines := p.wrap(clean(c.Title, 200), width, rows); len(lines) != 0 {
+		return lines
+	}
+	ascii := strings.Map(func(ch rune) rune {
+		if ch >= 32 && ch < 127 {
+			return ch
+		}
+		return -1
+	}, c.DisplayURL)
+	return p.wrap(cmp.Or(strings.TrimSpace(ascii), "tinyhost"), width, rows)
+}
+
+func rgb(n uint32) color.RGBA {
+	return color.RGBA{uint8(n >> 16), uint8(n >> 8), uint8(n), 255}
+}
+
+func ink(n uint32) *image.Uniform {
+	return image.NewUniform(rgb(n))
 }
 
 func box(dst draw.Image, rect image.Rectangle, radius int, fill *image.Uniform) {
@@ -196,16 +248,7 @@ func (r *Renderer) drawDefault(c Card) image.Image {
 	}
 
 	const width = 992
-	title := f.title.wrap(clean(c.Title, 200), width, 2)
-	if len(title) == 0 {
-		ascii := strings.Map(func(ch rune) rune {
-			if ch >= 32 && ch < 127 {
-				return ch
-			}
-			return -1
-		}, c.DisplayURL)
-		title = f.title.wrap(cmp.Or(strings.TrimSpace(ascii), "tinyhost"), width, 2)
-	}
+	title := f.title.wrapTitle(c, width, 2)
 	desc := f.desc.wrap(clean(c.Description, 300), width, 2)
 	y := 324 - (len(title)-1)*35 - len(desc)*21
 	for _, l := range title {

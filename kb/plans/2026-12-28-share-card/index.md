@@ -236,7 +236,7 @@ func ReadShared(prefix []byte) Shared
 
 第二步，做新功能（不用等第一步完成）：
 
-- [ ] 4. `internal/og`：先写测试，再加主题色和图标解析、两个模板、标点换行、`ReadShared`。产出五类页面 × 三种样式的样例图，目视检查。
+- [x] 4. `internal/og`：先写测试，再加主题色和图标解析、两个模板、标点换行、`ReadShared`。产出五类页面 × 三种样式的样例图，目视检查。
 - [ ] 5. `internal/store` 迁移和 `SetOGTemplate`；`internal/server` 的公开页面接入模板。
 - [ ] 6. 后台：分享卡片区域、图片地址、保存、App 预览入口、各种提示。
 - [ ] 7. API 参数、DTO、CLI 参数、文档和 golden。`docs/json-output.md` 的 `tinyhost pull --json` 一节顺手注明 CLI 尚未提供。

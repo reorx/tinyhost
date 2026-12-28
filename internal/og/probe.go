@@ -16,7 +16,11 @@ type ImageInfo struct {
 }
 
 func ProbeImage(r io.Reader) *ImageInfo {
-	cfg, format, err := image.DecodeConfig(io.LimitReader(r, 64<<10))
+	return imageInfo(io.LimitReader(r, 64<<10))
+}
+
+func imageInfo(r io.Reader) *ImageInfo {
+	cfg, format, err := image.DecodeConfig(r)
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
 		return nil
 	}
