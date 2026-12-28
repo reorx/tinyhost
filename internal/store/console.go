@@ -62,6 +62,10 @@ func (s *Store) SetVisibility(app, visibility string) error {
 	result, err := s.db.Exec("UPDATE apps SET visibility=?,updated_at=? WHERE id=? AND deleted_at IS NULL", visibility, s.now().Unix(), app)
 	return changed(result, err, ErrAppNotFound)
 }
+func (s *Store) SetOGTemplate(app, name string) error {
+	result, err := s.db.Exec("UPDATE apps SET og_template=?,updated_at=? WHERE id=? AND deleted_at IS NULL", name, s.now().Unix(), app)
+	return changed(result, err, ErrAppNotFound)
+}
 func (s *Store) DeleteVersion(app string, number int) error {
 	return s.write(func(tx *sql.Tx) error {
 		a, err := activeApp(tx, app)

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -60,7 +61,7 @@ func TestDatabaseReopensWithAllSchemaAndPragmas(t *testing.T) {
 		{key: "journal_mode", want: "wal"},
 		{key: "foreign_keys", want: 1},
 		{key: "busy_timeout", want: 5000},
-		{key: "user_version", want: 4},
+		{key: "user_version", want: 5},
 	} {
 		var value any
 		if err := store.db.QueryRow("PRAGMA " + test.key).Scan(&value); err != nil {
@@ -480,6 +481,50 @@ func TestOverlayLookupsNeverFallBackToBase(t *testing.T) {
 	}
 }
 
+// Behavior: v4 apps keep their contents and default to paper. Changing style never creates a version.
+func TestV4AppsKeepTheirPublishedFilesAndStartWithPaper(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v4.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(schema + authSchema + previewSchema + appPreviewSchema + `
+	INSERT INTO apps(id,slug,visibility,created_by,current_version,next_version,created_at,updated_at)
+	VALUES('a','old','public','owner',1,2,1,1),('b','empty','private','owner',NULL,1,1,1);
+	INSERT INTO layers VALUES('base',1,1,1);
+	INSERT INTO layer_files VALUES('base','index.html','original',1);
+	INSERT INTO versions(app_id,number,kind,base_layer,created_by,created_at) VALUES('a',1,'app','base','owner',1);
+	PRAGMA user_version=4;`)
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	apps, err := s.ListApps()
+	if err != nil || len(apps) != 2 || apps[0].OGTemplate != "default" || apps[1].OGTemplate != "default" {
+		t.Fatal(apps, err)
+	}
+	if err := s.SetOGTemplate("a", "icon"); err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.AppBySlug("old")
+	if err != nil || a.OGTemplate != "icon" || a.NextVersion != 2 || *a.CurrentVersion != 1 {
+		t.Fatal(a, err)
+	}
+	v, err := s.ResolveVersion("a", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := s.LookupVersionFile(v, "index.html")
+	if err != nil || file == nil || file.Blob != "original" {
+		t.Fatal(file, err)
+	}
+}
+
 // Behavior: a database created by a future schema is rejected rather than silently downgraded.
 func TestFutureSchemasAreRejected(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "db")
@@ -487,7 +532,7 @@ func TestFutureSchemasAreRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.Exec("PRAGMA user_version=5"); err != nil {
+	if _, err := store.db.Exec("PRAGMA user_version=6"); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Close(); err != nil {

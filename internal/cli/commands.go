@@ -19,7 +19,7 @@ import (
 )
 
 func init() {
-	register(&command{Name: "deploy", Summary: "[路径] --app SLUG [--create --public --title 标题] [-m 说明] [--no-promote]", Run: deploy})
+	register(&command{Name: "deploy", Summary: "[路径] --app SLUG [--create --public --title 标题] [-m 说明] [--no-promote | --og-template default|poster|icon]", Run: deploy})
 	register(&command{Name: "data", Summary: "push <路径> --app SLUG --to 目录/ [-m 说明] | rm --app SLUG --to 目录/", Sub: map[string]*command{
 		"push": {Name: "push", Run: pushData}, "rm": {Name: "rm", Run: removeData},
 	}})
@@ -37,13 +37,21 @@ func init() {
 }
 func deploy(c *context, args []string) (any, error) {
 	fs := c.flags("deploy")
-	var app, title, message string
+	var app, title, message, style string
 	var create, public, noPromote bool
 	fs.StringVar(&app, "app", "", "App slug")
 	fs.StringVar(&title, "title", "", "标题")
 	fs.StringVar(&message, "m", "", "版本说明")
 	fs.BoolVar(&create, "create", false, "新建 App")
 	fs.BoolVar(&public, "public", false, "新建为公开 App")
+	fs.Func("og-template", "分享样式：default（纸卡）、poster（大字）、icon（图标）", func(name string) error {
+		switch name {
+		case "default", "poster", "icon":
+			style = name
+			return nil
+		}
+		return errors.New("--og-template 可选 default、poster、icon")
+	})
 	fs.BoolVar(&noPromote, "no-promote", false, "不切换主入口")
 	positional, err := c.parse(fs, args)
 	if err != nil {
@@ -51,6 +59,9 @@ func deploy(c *context, args []string) (any, error) {
 	}
 	if len(positional) > 1 {
 		return nil, usage("deploy 最多接受一个路径")
+	}
+	if style != "" && noPromote {
+		return nil, usage("--og-template 会改变主入口的分享样式，不能与 --no-promote 同用")
 	}
 	if public && !create {
 		return nil, usage("--public 只能与 --create 一起使用；更新不改变可见性")
@@ -80,6 +91,9 @@ func deploy(c *context, args []string) (any, error) {
 	if public {
 		query.Set("visibility", "public")
 	}
+	if style != "" {
+		query.Set("og_template", style)
+	}
 	if noPromote {
 		query.Set("promote", "0")
 	}
@@ -91,6 +105,9 @@ func deploy(c *context, args []string) (any, error) {
 	result, err := c.upload("/apps/"+app+"/deploys", query, packed, summary)
 	if err != nil {
 		return nil, err
+	}
+	if style != "" && result.OGTemplate == "" {
+		fmt.Fprintln(c.stderr, "警告：发布已成功，但服务器不支持 --og-template，分享样式没有改变。")
 	}
 	if create {
 		if err = rememberApp(source, app); err != nil {

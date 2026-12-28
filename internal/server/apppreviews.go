@@ -96,17 +96,25 @@ func (s *Server) appPreviewContent(w http.ResponseWriter, r *http.Request, meta 
 		http.NotFound(w, r)
 		return
 	}
+	v, err := s.previewVersion(a, p)
+	if err != nil {
+		s.mutationError(w, a, err)
+		return
+	}
+	meta.version = v
+	s.resolveContent(w, r, meta, rest)
+}
+
+func (s *Server) previewVersion(a *store.App, p *store.AppPreview) (*store.Version, error) {
 	v := &store.Version{BaseLayer: *p.Layer, Manifest: p.Manifest}
 	if a.CurrentVersion != nil {
 		current, err := s.Store.ResolveVersion(a.ID, 0)
 		if err != nil {
-			s.mutationError(w, a, err)
-			return
+			return nil, err
 		}
 		v.Overlays = current.Overlays
 	}
-	meta.version = v
-	s.resolveContent(w, r, meta, rest)
+	return v, nil
 }
 
 func readMutationJSON(w http.ResponseWriter, r *http.Request, req any, optional bool) bool {
@@ -177,5 +185,5 @@ func (s *Server) deployedLayer(w http.ResponseWriter, a *store.App, v *store.Ver
 		s.internal(w, err)
 		return
 	}
-	s.deployed(w, a, v, bundle.Summary{Files: files, Size: size}, true)
+	s.deployed(w, a, v, bundle.Summary{Files: files, Size: size}, true, "")
 }

@@ -45,6 +45,7 @@ type Client struct {
 
 type App struct {
 	ID, Slug, Title, Visibility, CreatedBy string
+	OGTemplate                             string
 	CurrentVersion                         *int
 	NextVersion                            int
 	CreatedAt, UpdatedAt                   int64
@@ -124,8 +125,8 @@ func migrate(db *sql.DB) error {
 	if err = tx.QueryRow("PRAGMA user_version").Scan(&n); err != nil {
 		return err
 	}
-	if n > 4 {
-		return fmt.Errorf("database schema %d is newer than supported version 4", n)
+	if n > 5 {
+		return fmt.Errorf("database schema %d is newer than supported version 5", n)
 	}
 	if n == 0 {
 		if _, err = tx.Exec(schema); err != nil {
@@ -156,6 +157,11 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
+	if n < 5 {
+		if _, err = tx.Exec("ALTER TABLE apps ADD COLUMN og_template TEXT NOT NULL DEFAULT 'default'; PRAGMA user_version=5"); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 
@@ -177,7 +183,7 @@ type scanner interface{ Scan(...any) error }
 func scanApp(row scanner) (*App, error) {
 	var a App
 	err := row.Scan(&a.ID, &a.Slug, &a.Title, &a.Visibility, &a.CreatedBy,
-		&a.CurrentVersion, &a.NextVersion, &a.CreatedAt, &a.UpdatedAt, &a.DeletedAt)
+		&a.CurrentVersion, &a.NextVersion, &a.CreatedAt, &a.UpdatedAt, &a.DeletedAt, &a.OGTemplate)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -187,7 +193,7 @@ func scanApp(row scanner) (*App, error) {
 	return &a, nil
 }
 
-const appCols = "id,slug,title,visibility,created_by,current_version,next_version,created_at,updated_at,deleted_at"
+const appCols = "id,slug,title,visibility,created_by,current_version,next_version,created_at,updated_at,deleted_at,og_template"
 
 func (s *Store) CreateClient(name, hash string, expiresAt *int64) (*Client, error) {
 	c := &Client{
@@ -236,7 +242,7 @@ func (s *Store) RevokeClient(client string) error {
 func (s *Store) CreateApp(slug, title, visibility, by string) (*App, error) {
 	n := s.now().Unix()
 	a := &App{ID: id("a_"), Slug: slug, Title: title, Visibility: visibility,
-		CreatedBy: by, NextVersion: 1, CreatedAt: n, UpdatedAt: n}
+		CreatedBy: by, OGTemplate: "default", NextVersion: 1, CreatedAt: n, UpdatedAt: n}
 	_, err := s.db.Exec("INSERT INTO apps(id,slug,title,visibility,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
 		a.ID, slug, title, visibility, by, n, n)
 	if err != nil {

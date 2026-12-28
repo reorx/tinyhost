@@ -67,7 +67,7 @@ func (s *Server) consoleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.ownerAppEvent("app.deployed", a.ID, map[string]any{"version": v.Number, "message": v.Message})
-	s.deployed(w, a, v, summary, promote)
+	s.deployed(w, a, v, summary, promote, "")
 }
 
 // unpackZipBody spools the zip to the data dir's tmp folder: archive/zip needs a

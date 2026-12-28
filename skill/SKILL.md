@@ -29,6 +29,8 @@ Use a directory containing `index.html`, or pass one HTML file (uploaded as inde
 
 For public HTML pages, tinyhost fills in missing Open Graph and Twitter Card metadata and generates a preview card when the page supplies no image. To use your own cover, add `<meta property="og:image" content="./cover.png">` in the head (prefer PNG, JPEG or WebP over SVG). The server preserves existing nonempty tags and resolves relative image and page URLs to absolute URLs in the response. Downloads keep the original files.
 
+On creation or update, use `tinyhost deploy ./site --app sales-report --og-template icon` to set the App's generated card style. Choose `default` (white paper card with tinyhost branding), `poster` (large title on the theme color) or `icon` (App icon or initial beside the title). An image declared in the page, including `og:image`, takes precedence. Omitting the flag preserves the current style and new Apps start with `default`. The setting applies to main, version links and App previews. It cannot be combined with `--no-promote`. If an older server ignores the flag, the CLI warns on stderr after a successful deploy. Do not retry that deploy.
+
 Before upload, deploy, data push and preview warn about root-relative references with file, line and source text. Fix them to relative paths; warnings do not block uploads. Scanning is bounded (text files up to 1 MiB, five findings per file, twenty overall), so a clean scan is not a guarantee that every runtime URL works. Dotfiles, node_modules and symlinks are excluded except .well-known. Maximum upload: 50 MiB and 1000 files by default; the server may set different limits.
 
 Optional `tinyhost.json` in the App root:

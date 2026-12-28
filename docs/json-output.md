@@ -38,6 +38,7 @@
 | `title=...` | 显式覆盖包中 manifest.title，空字符串可清空标题。 |
 | `message=...` | 本版本说明，默认空字符串。 |
 | `promote=0` | 只生成版本；省略或其他值则更新主入口。 |
+| `og_template=default\|poster\|icon` | 可选。选择纸卡、大字或图标，影响整个 App。省略时新建用纸卡，更新沿用当前样式。未知值或与 `promote=0` 同用，在解包前返回 400 `bad_request`。 |
 
 `data` 的 `dir` 是相对 App 根的目录，服务端补末尾 `/`；不能是根、含点开头的段或与已有目录嵌套。包内路径相对于该目录，整体替换该目录。允许向其他 Agent 的 App 发布和推数据。数据操作总是基于主入口当前版本、生成新版本并 promote。DELETE data 的 files/size 为 0，skipped 为 []。
 
@@ -62,6 +63,8 @@
 
 `app` 为 slug 字符串，`version` 为数字，`kind` 为 app 或 data。`data_dir` 在 App 包发布为 null，数据操作为标准化后的目录字符串。files/size 统计本次新建或复用层中的托管文件；manifest 不计入。`promoted` 表示本次操作是否要求移动主入口；`current_version` 为响应时读取的主入口，并发操作可能已经再次移动它。`app_created_by` 为客户端 ID（未来 Owner 创建的为 owner）。
 
+`DeployResult.og_template?: string` 只在 deploy 明确指定样式时返回。CLI 的 `deploy --og-template NAME` 在上传前检查名称和 `--no-promote` 冲突。旧服务器可能忽略该参数并成功发布，响应缺少此字段时 CLI 在 stderr 提示样式未改。
+
 ### 查询响应
 
 `WhoamiResult`：
@@ -75,6 +78,8 @@
 ```json
 {"id":"a_example","slug":"demo","title":"报告","visibility":"public","created_by":"c_example","current_version":1,"created_at":1793577600,"updated_at":1793577600,"main_url":"https://th.reorx.com/demo/"}
 ```
+
+`App.og_template?: string` 表示当前选中的分享样式。旧服务器可能省略该字段。页面自带的预览图优先。
 
 `AppDetail`：`{"app":App,"manifest":Manifest,"overlays":[Overlay,...]}`。
 
@@ -276,6 +281,8 @@ tar.gz 和后台的 zip 条目完全相同，没有外壳目录，每个条目�
 读包方（`bundle.ReadExport`）要求第一个条目是 export.json（最大 16MiB）、条目和清单一一对应、只有普通文件、没有重复，逐个核对 size 和 sha256，并读到 gzip 流的末尾以发现截断。
 
 ### `tinyhost pull --json`
+
+CLI 尚未提供 `tinyhost pull`，下方仅为预留的输出格式。
 
 `PullResult`：
 
