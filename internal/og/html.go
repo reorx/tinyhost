@@ -28,6 +28,22 @@ type Extracted struct {
 	Title       string
 	Description string
 	HasDocument bool
+	ThemeColor  string
+	Icons       []string
+}
+
+type Shared struct{ Title, Description, SiteName, Image string }
+
+// ReadShared reads the first Open Graph values from a rewritten HTML prefix.
+// The inserted tags may have expanded that prefix past HeadScanLimit.
+func ReadShared(prefix []byte) Shared {
+	m := scan(prefix).values
+	return Shared{
+		Title:       m["og:title"],
+		Description: m["og:description"],
+		SiteName:    m["og:site_name"],
+		Image:       cmp.Or(m["og:image"], m["og:image:url"], m["og:image:secure_url"]),
+	}
 }
 
 type link struct {
@@ -41,6 +57,9 @@ type head struct {
 	base                         string
 	values                       map[string]string
 	links                        []link
+	touchIcons, icons            []string
+	theme                        string
+	hasTheme, hasPlainTheme      bool
 }
 
 func clean(s string, limit int) string {
@@ -64,11 +83,13 @@ func (h head) extract() Extracted {
 		Title:       clean(cmp.Or(m["og:title"], m["twitter:title"], m["title"]), 200),
 		Description: clean(cmp.Or(m["og:description"], m["twitter:description"], m["description"]), 300),
 		HasDocument: h.insert > 0,
+		ThemeColor:  h.theme,
+		Icons:       append(h.touchIcons, h.icons...),
 	}
 }
 
 func Extract(prefix []byte) Extracted {
-	return scan(prefix).extract()
+	return scan(prefix[:min(len(prefix), HeadScanLimit)]).extract()
 }
 
 func attr(t xhtml.Token, key string) string {
@@ -82,7 +103,7 @@ func attr(t xhtml.Token, key string) string {
 
 func scan(prefix []byte) head {
 	h := head{values: make(map[string]string)}
-	z := xhtml.NewTokenizer(bytes.NewReader(prefix[:min(len(prefix), HeadScanLimit)]))
+	z := xhtml.NewTokenizer(bytes.NewReader(prefix))
 	var pos, depth int
 	var title bool
 	var charset int
@@ -138,6 +159,8 @@ func scan(prefix []byte) head {
 			}
 		case "title":
 			title = true
+		case "link":
+			h.icon(t)
 		case "base":
 			if h.base == "" {
 				h.base = attr(t, "href")
@@ -154,8 +177,49 @@ func scan(prefix []byte) head {
 	}
 }
 
+func (h *head) icon(t xhtml.Token) {
+	rel := strings.Fields(strings.ToLower(attr(t, "rel")))
+	touch := slices.Contains(rel, "apple-touch-icon")
+	if !touch && !slices.Contains(rel, "icon") {
+		return
+	}
+	href := attr(t, "href")
+	u, err := url.Parse(href)
+	if err != nil || href == "" || u.Scheme == "data" {
+		return
+	}
+	if strings.HasSuffix(strings.ToLower(u.Path), ".svg") || strings.EqualFold(attr(t, "type"), "image/svg+xml") {
+		return
+	}
+	if touch {
+		h.touchIcons = append(h.touchIcons, href)
+	} else {
+		h.icons = append(h.icons, href)
+	}
+}
+
+func normalizeTheme(s string) string {
+	if !strings.HasPrefix(s, "#") || len(s) != 4 && len(s) != 7 {
+		return ""
+	}
+	if _, err := strconv.ParseUint(s[1:], 16, 24); err != nil {
+		return ""
+	}
+	if len(s) == 4 {
+		s = string([]byte{'#', s[1], s[1], s[2], s[2], s[3], s[3]})
+	}
+	return strings.ToLower(s)
+}
+
 func (h *head) meta(t xhtml.Token, start, end int) {
 	value := attr(t, "content")
+	if !h.hasPlainTheme && strings.EqualFold(attr(t, "name"), "theme-color") {
+		media := slices.ContainsFunc(t.Attr, func(a xhtml.Attribute) bool { return a.Key == "media" })
+		if !h.hasTheme || !media {
+			h.theme = normalizeTheme(value)
+			h.hasTheme, h.hasPlainTheme = true, !media
+		}
+	}
 	if value == "" {
 		return
 	}
@@ -343,7 +407,7 @@ func (h head) defaults(page PageMeta, probe func(string) *ImageInfo) (string, *p
 
 // Rewrite returns the original prefix when no edit is necessary.
 func Rewrite(prefix []byte, page PageMeta, probeLocal func(string) *ImageInfo) ([]byte, bool) {
-	h := scan(prefix)
+	h := scan(prefix[:min(len(prefix), HeadScanLimit)])
 	if h.insert == 0 {
 		return prefix, false
 	}

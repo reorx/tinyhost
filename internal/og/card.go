@@ -9,15 +9,24 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"io"
 	"sync"
 )
 
 const (
 	CardWidth       = 1200
 	CardHeight      = 630
-	DefaultTemplate = "default"
-	renderVersion   = "v1"
+	TemplateDefault = "default"
+	TemplatePoster  = "poster"
+	TemplateIcon    = "icon"
+	DefaultTemplate = TemplateDefault
+	renderVersion   = "v2"
 )
+
+type Icon struct {
+	Key  string // Blob hash. Opening the blob is deferred until a cache miss.
+	Open func() (io.ReadCloser, error)
+}
 
 type Card struct {
 	Template    string
@@ -26,11 +35,17 @@ type Card struct {
 	SiteName    string
 	DisplayURL  string
 	Badge       string
+	Accent      string
+	Seed        string
+	Icon        Icon
 }
 
 func (c Card) Digest() string {
 	h := sha256.New()
-	for _, field := range []string{renderVersion, cmp.Or(c.Template, DefaultTemplate), c.Title, c.Description, c.SiteName, c.DisplayURL, c.Badge} {
+	for _, field := range []string{
+		renderVersion, cmp.Or(c.Template, DefaultTemplate), c.Title, c.Description,
+		c.SiteName, c.DisplayURL, c.Badge, c.Accent, c.Seed, c.Icon.Key,
+	} {
 		fmt.Fprintf(h, "%d:%s", len(field), field)
 	}
 	return hex.EncodeToString(h.Sum(nil)[:8])
@@ -38,7 +53,19 @@ func (c Card) Digest() string {
 
 type templateFunc func(*Renderer, Card) image.Image
 
-var templates = map[string]templateFunc{DefaultTemplate: (*Renderer).drawDefault}
+var templates = map[string]templateFunc{
+	TemplateDefault: (*Renderer).drawDefault,
+	TemplatePoster:  (*Renderer).drawPoster,
+	TemplateIcon:    (*Renderer).drawIcon,
+}
+
+func Templates() []string {
+	return []string{TemplateDefault, TemplatePoster, TemplateIcon}
+}
+
+func ValidTemplate(name string) bool {
+	return templates[name] != nil
+}
 
 type entry struct {
 	key string
