@@ -56,6 +56,23 @@ if (navigator.clipboard) {
   });
 }
 
+// Keep the saved badge in place until the server accepts the new style.
+const shareForm = document.querySelector('[data-share]');
+if (shareForm && shareForm.querySelector('[data-share-status]')) {
+  const updateShare = function () {
+    const choice = shareForm.querySelector('input:checked');
+    if (!choice) return;
+    const image = choice.closest('label').querySelector('img');
+    document.querySelector('[data-share-image]').src = image.src;
+    const position = window.matchMedia('(max-width: 760px)').matches ? '上面' : '左边';
+    shareForm.querySelector('[data-share-status]').textContent = choice.defaultChecked
+      ? ''
+      : position + '是「' + choice.dataset.label + '」的效果，还没保存。';
+  };
+  shareForm.addEventListener('change', updateShare);
+  window.addEventListener('pageshow', updateShare);
+}
+
 // The quickstart text comes from the server; here only the Agent name is filled in.
 const quickstartText = document.querySelector('[data-quickstart-text]');
 if (quickstartText && navigator.clipboard) {
@@ -69,9 +86,10 @@ if (quickstartText && navigator.clipboard) {
     const name = nameInput.value.trim();
     const valid = name === '' || namePattern.test(name);
     invalid.hidden = valid;
-    const text = name !== '' && valid
-      ? quickstartText.getAttribute('data-named').split(quickstartText.getAttribute('data-placeholder')).join(name)
-      : quickstartText.getAttribute('data-default');
+    const text =
+      name !== '' && valid
+        ? quickstartText.getAttribute('data-named').split(quickstartText.getAttribute('data-placeholder')).join(name)
+        : quickstartText.getAttribute('data-default');
     quickstartText.textContent = text;
     copyButton.setAttribute('data-copy', text);
   });

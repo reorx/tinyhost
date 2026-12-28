@@ -30,6 +30,8 @@ type Extracted struct {
 	HasDocument bool
 	ThemeColor  string
 	Icons       []string
+	BaseHref    string
+	ImageTag    string // Original author tag, before Rewrite fills in missing OG values.
 }
 
 type Shared struct{ Title, Description, SiteName, Image string }
@@ -79,7 +81,16 @@ func clean(s string, limit int) string {
 
 func (h head) extract() Extracted {
 	m := h.values
+	var imageTag string
+	for _, key := range []string{"og:image", "og:image:url", "og:image:secure_url", "twitter:image", "twitter:image:src"} {
+		if m[key] != "" {
+			imageTag = key
+			break
+		}
+	}
 	return Extracted{
+		BaseHref:    h.base,
+		ImageTag:    imageTag,
 		Title:       clean(cmp.Or(m["og:title"], m["twitter:title"], m["title"]), 200),
 		Description: clean(cmp.Or(m["og:description"], m["twitter:description"], m["description"]), 300),
 		HasDocument: h.insert > 0,

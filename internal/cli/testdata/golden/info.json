@@ -5,6 +5,7 @@
     "current_version": 2,
     "id": "\u003cid\u003e",
     "main_url": "http://server.test/demo/",
+    "og_template": "default",
     "slug": "demo",
     "title": "报告",
     "updated_at": "\u003ctime\u003e",

@@ -9,6 +9,7 @@ import (
 
 	"github.com/reorx/tinyhost/internal/api"
 	"github.com/reorx/tinyhost/internal/bundle"
+	"github.com/reorx/tinyhost/internal/og"
 	"github.com/reorx/tinyhost/internal/slug"
 	"github.com/reorx/tinyhost/internal/store"
 	"github.com/reorx/tinyhost/internal/token"
@@ -44,9 +45,11 @@ type UploadedView struct {
 type AppPreviewRow struct {
 	api.AppPreview
 	CreatorName string
+	ShareURL    string
 }
 
 type AppView struct {
+	Share                ShareView
 	Previews             []AppPreviewRow
 	App                  *store.App
 	MainURL, CreatorName string
@@ -200,15 +203,22 @@ func (s *Server) consoleApp(w http.ResponseWriter, r *http.Request) {
 		s.adminInternal(w, err)
 		return
 	}
+	var candidate *store.AppPreview
+	hash := r.URL.Query().Get("share")
 	for _, p := range previews {
-		view.Previews = append(view.Previews, AppPreviewRow{s.appPreviewDTO(a, p), actorName(names, p.CreatedBy)})
+		link := "/apps/" + a.Slug + "?share=" + p.Hash + "#share"
+		view.Previews = append(view.Previews, AppPreviewRow{s.appPreviewDTO(a, p), actorName(names, p.CreatedBy), link})
+		if hash == p.Hash && p.Layer != nil {
+			candidate = p
+		}
 	}
 	for _, v := range versions {
 		current := a.CurrentVersion != nil && *a.CurrentVersion == v.Number
 		view.Versions = append(view.Versions, VersionRow{v, actorName(names, v.CreatedBy), fmt.Sprintf("%s@v%d/", strings.TrimSuffix(view.MainURL, "/"), v.Number), current})
 	}
+	var v *store.Version
 	if a.CurrentVersion != nil {
-		v, err := s.Store.ResolveVersion(a.ID, 0)
+		v, err = s.Store.ResolveVersion(a.ID, 0)
 		if err != nil {
 			s.consoleError(w, err)
 			return
@@ -217,6 +227,20 @@ func (s *Server) consoleApp(w http.ResponseWriter, r *http.Request) {
 		for _, o := range v.Overlays {
 			view.Overlays = append(view.Overlays, OverlayRow{o, actorName(names, o.PushedBy)})
 		}
+	}
+	if candidate != nil {
+		v, err = s.previewVersion(a, candidate)
+		if err != nil {
+			s.consoleError(w, err)
+			return
+		}
+	} else {
+		hash = ""
+	}
+	view.Share, err = s.shareView(a, v, hash)
+	if err != nil {
+		s.adminInternal(w, err)
+		return
 	}
 	view.Upload = s.uploadPanel()
 	view.Uploaded = s.uploadedBanner(a, view.Versions, r.URL.Query().Get("uploaded"))
@@ -263,6 +287,16 @@ func (s *Server) consoleAppAction(w http.ResponseWriter, r *http.Request) {
 	detail := map[string]any{"slug": a.Slug}
 	var err error
 	switch {
+	case strings.HasSuffix(r.URL.Path, "/og-template"):
+		name := r.PostForm.Get("template")
+		if !og.ValidTemplate(name) {
+			s.adminError(w, "无效的分享样式", 400)
+			return
+		}
+		err = s.Store.SetOGTemplate(a.ID, name)
+		action = "app.og_template_changed"
+		detail["og_template"] = name
+		target += "#share"
 	case strings.HasSuffix(r.URL.Path, "/visibility"):
 		visibility := r.PostForm.Get("visibility")
 		err = s.Store.SetVisibility(a.ID, visibility)

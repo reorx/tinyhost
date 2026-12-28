@@ -55,7 +55,8 @@ func (s *Server) pageOGCard(m contentMeta, name string, extracted og.Extracted) 
 	if path.Base(name) == "index.html" {
 		name = strings.TrimSuffix(name, "index.html")
 	}
-	display := u.Host + m.prefix() + name
+	u.Path = m.prefix() + name
+	display := u.Host + u.Path
 	title, badge := "tinyhost preview", "Preview"
 	if m.app != nil {
 		title = cmp.Or(m.version.Manifest.Title, m.app.Title, m.app.Slug)
@@ -66,16 +67,50 @@ func (s *Server) pageOGCard(m contentMeta, name string, extracted og.Extracted) 
 			}
 		}
 	}
-	return og.Card{
+	card := og.Card{
 		Title:       cmp.Or(extracted.Title, title),
 		Description: extracted.Description,
 		SiteName:    "tinyhost",
 		DisplayURL:  display,
 		Badge:       badge,
 	}
+	if m.app != nil && og.ValidTemplate(m.app.OGTemplate) {
+		card.Template = m.app.OGTemplate
+		if card.Template != og.TemplateDefault {
+			card.Seed, card.Accent = m.app.Slug, extracted.ThemeColor
+		}
+		if card.Template == og.TemplateIcon {
+			if base, err := u.Parse(extracted.BaseHref); err == nil {
+				u = base
+			}
+			card.Icon = s.pageIcon(m, u, extracted.Icons)
+		}
+	}
+	return card
 }
 
-func (s *Server) localImage(m contentMeta, absolute string) *og.ImageInfo {
+func (s *Server) pageIcon(m contentMeta, base *url.URL, hrefs []string) og.Icon {
+	// Bound database lookups even when an untrusted head contains thousands of links.
+	for _, href := range hrefs[:min(len(hrefs), 32)] {
+		u, err := base.Parse(href)
+		if err != nil {
+			continue
+		}
+		file := s.localFile(m, u.String())
+		if file == nil || file.Size > 2<<20 {
+			continue
+		}
+		info := s.probeFile(file)
+		if info != nil && info.Width <= 2048 && info.Height <= 2048 {
+			return og.Icon{Key: file.Blob, Open: func() (io.ReadCloser, error) {
+				return s.Blobs.Open(file.Blob)
+			}}
+		}
+	}
+	return og.Icon{}
+}
+
+func (s *Server) localFile(m contentMeta, absolute string) *store.File {
 	u, err := url.Parse(absolute)
 	if err != nil || u.User != nil || !strings.EqualFold(u.Scheme+"://"+u.Host, s.appsOrigin()) {
 		return nil
@@ -85,7 +120,14 @@ func (s *Server) localImage(m contentMeta, absolute string) *og.ImageInfo {
 		return nil
 	}
 	file, err := s.Store.LookupVersionFile(m.version, name)
-	if err != nil || file == nil {
+	if err != nil {
+		return nil
+	}
+	return file
+}
+
+func (s *Server) probeFile(file *store.File) *og.ImageInfo {
+	if file == nil {
 		return nil
 	}
 	data, err := s.Blobs.Open(file.Blob)
@@ -121,37 +163,61 @@ func readPrefix(data *os.File, size int64) ([]byte, error) {
 	return b, err
 }
 
-func (s *Server) serveHTML(w http.ResponseWriter, r *http.Request, m contentMeta, file *store.File, data *os.File) {
+type pageHead struct {
+	out         []byte
+	offset      int64
+	changed     bool
+	hasDocument bool
+	imageTag    string
+}
+
+// Both public responses and the console use the same patched HTML, including
+// the canonical URL and any author-supplied metadata.
+func (s *Server) rewriteHead(m contentMeta, file *store.File, data *os.File, canonical string) (pageHead, error) {
 	prefix, err := readPrefix(data, file.Size)
 	if err != nil {
-		s.internal(w, err)
-		return
+		return pageHead{}, err
 	}
-	card := s.pageOGCard(m, file.Path, og.Extract(prefix))
+	extracted := og.Extract(prefix)
+	card := s.pageOGCard(m, file.Path, extracted)
 	kind := "c"
 	if m.app == nil {
 		kind = "p"
 	}
 	image := url.URL{Path: "/_/og/" + kind + "/" + card.Digest() + "/" + m.segment + "/" + file.Path + ".png"}
 	page := og.PageMeta{
-		CanonicalURL:  s.appsOrigin() + r.URL.EscapedPath(),
+		CanonicalURL:  canonical,
 		FallbackTitle: card.Title,
 		FallbackDesc:  cmp.Or(card.Description, card.DisplayURL),
 		SiteName:      card.SiteName,
 		DefaultImage:  s.appsOrigin() + image.EscapedPath(),
 	}
 	out, changed := og.Rewrite(prefix, page, func(absolute string) *og.ImageInfo {
-		return s.localImage(m, absolute)
+		return s.probeFile(s.localFile(m, absolute))
 	})
-	if !changed {
+	return pageHead{out, int64(len(prefix)), changed, extracted.HasDocument, extracted.ImageTag}, nil
+}
+
+func (s *Server) serveHTML(w http.ResponseWriter, r *http.Request, m contentMeta, file *store.File, data *os.File) {
+	head, err := s.rewriteHead(m, file, data, s.appsOrigin()+r.URL.EscapedPath())
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	if !head.changed {
 		http.ServeContent(w, r, file.Path, time.Time{}, data)
 		return
 	}
+	// Version bundles are immutable, but injected metadata follows the App.
+	if m.ref.Version != 0 && w.Header().Get("Cache-Control") != "private, no-cache" {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+	out := head.out
 	h := sha256.New()
 	io.WriteString(h, file.Blob+"\x00")
 	h.Write(out)
 	w.Header().Set("ETag", fmt.Sprintf(`"og-%x"`, h.Sum(nil)[:16]))
-	offset := int64(len(prefix))
+	offset := head.offset
 	tail := io.NewSectionReader(data, offset, file.Size-offset)
 	body := io.NewSectionReader(patchedHTML{out, tail}, 0, int64(len(out))+tail.Size())
 	http.ServeContent(w, r, file.Path, time.Time{}, body)
@@ -230,7 +296,7 @@ func (s *Server) sendOG(w http.ResponseWriter, r *http.Request, card og.Card, re
 		return
 	}
 	digest := card.Digest()
-	if w.Header().Get("Cache-Control") != "private, no-cache" {
+	if cache := w.Header().Get("Cache-Control"); cache != "private, no-cache" && cache != "no-store" {
 		cache := "no-cache"
 		if digest == requested {
 			cache = "public, max-age=31536000, immutable"

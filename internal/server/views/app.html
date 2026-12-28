@@ -46,6 +46,69 @@
     <div><dt>最近更新</dt><dd><time data-ts="{{.App.UpdatedAt}}">{{.App.UpdatedAt}}</time></dd></div>
   </dl>
 
+  {{with .Share}}
+  <section class="section" id="share" aria-labelledby="share-title">
+    <div class="section-head">
+      <h2 id="share-title">分享卡片{{if .Preview}} <span class="hint">来自预览 <code>{{.Preview}}</code></span>{{end}}</h2>
+      {{if .Preview}}<a class="btn btn-sm" href="/apps/{{$.App.Slug}}#share">返回主入口</a>{{end}}
+    </div>
+    {{if .Options}}<p class="hint">{{if .Preview}}这是发布后分享主入口链接时的效果。{{else}}把主入口链接发到 X、Telegram、Slack 时，对方看到的内容。{{end}}各平台排版不同，例如 X 不显示摘要。</p>{{end}}
+    {{if .Warnings}}
+    <div class="callout callout-warn share-warnings">
+      {{template "i-alert"}}
+      <div>{{range .Warnings}}<p>{{.}}</p>{{end}}
+        {{with .ExternalURL}}<a href="{{.}}" target="_blank" rel="noopener noreferrer">打开预览图{{template "i-external"}}</a>{{end}}
+      </div>
+    </div>
+    {{end}}
+    {{if .Options}}
+    <div class="share">
+      <figure class="share-card">
+        {{with .ImageURL}}<img src="{{.}}" alt="分享预览图" data-share-image>{{end}}
+        <figcaption>
+          <div class="share-site">{{.Domain}}</div>
+          <div class="share-title">{{.Title}}</div>
+          <div class="share-desc">{{.Description}}</div>
+        </figcaption>
+      </figure>
+      <form class="share-side" action="/apps/{{$.App.Slug}}/og-template" method="post" data-share>
+        <h3 id="share-styles">预览图样式</h3>
+        {{if .ImageTag}}
+        <p class="hint">index.html 写了 {{.ImageTag}}，分享时用这张图，样式不生效。想改用样式，去掉页面里的 {{.ImageTag}} 后重新发布。</p>
+        {{else}}
+        <p class="hint">标题、摘要、主题色和图标取自首页的 index.html。{{if .Preview}}保存样式也会立即改变当前主入口和所有版本的样式。{{end}}</p>
+        {{end}}
+        <fieldset class="share-options" aria-labelledby="share-styles" {{if .ImageTag}}disabled{{end}}>
+          {{$custom := .ImageTag}}
+          {{range .Options}}
+          <label>
+            <input type="radio" name="template" value="{{.Name}}" data-label="{{.Label}}" {{if and .Current (not $custom)}}checked{{end}}>
+            <img src="{{.URL}}" alt="">
+            <span><strong>{{.Label}}{{if and .Current (not $custom)}}<span class="badge badge-current">使用中</span>{{end}}</strong>
+              <span class="share-option-note">{{.Note}}</span>
+            </span>
+          </label>
+          {{end}}
+        </fieldset>
+        {{if not .ImageTag}}
+        <div class="share-save">
+          <button class="btn btn-primary">保存</button>
+          <span class="hint-warn" role="status" data-share-status></span>
+        </div>
+        {{end}}
+      </form>
+      {{with .RefreshURL}}
+      <div class="share-refresh">
+        <span>X 会把旧卡片保留约 7 天。想让 X 重新抓取，可以试试这个新链接。</span>
+        <code>{{.}}</code>
+        <button type="button" class="btn btn-xs" data-copy="{{.}}" hidden>复制</button>
+      </div>
+      {{end}}
+    </div>
+    {{end}}
+  </section>
+  {{end}}
+
   <section class="section upload" aria-labelledby="upload-title" data-upload data-slug="{{.App.Slug}}" data-max-bytes="{{.Upload.MaxBytes}}" data-max-files="{{.Upload.MaxFiles}}">
     <div class="section-head"><h2 id="upload-title">上传新版本</h2></div>
     <p class="hint" data-upload-unsupported>上传需要启用 JavaScript 的较新浏览器。</p>
@@ -101,7 +164,7 @@
     <ul class="rows">
       {{range .Previews}}<li>
         <div class="row-main"><a class="mono" href="{{.URL}}" target="_blank" rel="noopener">{{.Hash}}</a>{{with .Message}}<span class="msg">{{.}}</span>{{end}}</div>
-        <div class="row-main"><span>{{.CreatorName}} · {{with .PublishedVersion}}已发布为 v{{.}}{{else}}待发布{{end}}</span><span class="muted"><time data-ts="{{.ExpiresAt}}" data-format="datetime">{{.ExpiresAt}}</time> 到期</span></div>
+        <div class="row-main"><a href="{{.ShareURL}}">看分享卡片</a><span>{{.CreatorName}} · {{with .PublishedVersion}}已发布为 v{{.}}{{else}}待发布{{end}}</span><span class="muted"><time data-ts="{{.ExpiresAt}}" data-format="datetime">{{.ExpiresAt}}</time> 到期</span></div>
       </li>{{else}}<li class="rows-empty">暂无有效的 App 预览。</li>{{end}}
     </ul>
   </section>

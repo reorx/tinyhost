@@ -124,6 +124,12 @@ func insertVersion(tx *sql.Tx, v *Version, promote bool, title *string) error {
 }
 
 func (s *Store) CommitAppVersion(app string, layer *Layer, manifest bundle.Manifest, msg, by string, promote bool) (*Version, error) {
+	return s.CommitAppVersionWithTemplate(app, layer, manifest, msg, by, promote, "")
+}
+
+// CommitAppVersionWithTemplate keeps an explicit style change atomic with the deploy.
+// An empty name preserves the current setting.
+func (s *Store) CommitAppVersionWithTemplate(app string, layer *Layer, manifest bundle.Manifest, msg, by string, promote bool, name string) (*Version, error) {
 	var out *Version
 	err := s.write(func(tx *sql.Tx) error {
 		a, err := activeApp(tx, app)
@@ -139,6 +145,11 @@ func (s *Store) CommitAppVersion(app string, layer *Layer, manifest bundle.Manif
 			Manifest: manifest, Message: msg, CreatedBy: by, CreatedAt: at, Overlays: []Overlay{}}
 		if err = commitFromLayer(tx, a, v, promote); err != nil {
 			return err
+		}
+		if name != "" {
+			if _, err = tx.Exec("UPDATE apps SET og_template=? WHERE id=?", name, app); err != nil {
+				return err
+			}
 		}
 		out = v
 		return nil

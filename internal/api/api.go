@@ -27,6 +27,7 @@ type WhoamiResult struct {
 	ServerVersion string `json:"server_version"`
 }
 type App struct {
+	OGTemplate     string `json:"og_template,omitempty"`
 	ID             string `json:"id"`
 	Slug           string `json:"slug"`
 	Title          string `json:"title"`
@@ -78,6 +79,7 @@ type DeleteResult struct {
 	TrashDays int    `json:"trash_days"`
 }
 type DeployResult struct {
+	OGTemplate     string           `json:"og_template,omitempty"`
 	RollbackOf     *int             `json:"rollback_of,omitempty"`
 	Preview        *string          `json:"preview,omitempty"`
 	Warnings       []bundle.Warning `json:"warnings,omitempty"`

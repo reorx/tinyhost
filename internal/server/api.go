@@ -10,6 +10,7 @@ import (
 
 	"github.com/reorx/tinyhost/internal/api"
 	"github.com/reorx/tinyhost/internal/bundle"
+	"github.com/reorx/tinyhost/internal/og"
 	"github.com/reorx/tinyhost/internal/slug"
 	"github.com/reorx/tinyhost/internal/store"
 	"github.com/reorx/tinyhost/internal/version"
@@ -24,7 +25,7 @@ func (s *Server) whoami(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) appDTO(a *store.App) api.App {
 	return api.App{
-		ID: a.ID, Slug: a.Slug, Title: a.Title, Visibility: a.Visibility,
+		ID: a.ID, Slug: a.Slug, Title: a.Title, Visibility: a.Visibility, OGTemplate: a.OGTemplate,
 		CreatedBy: a.CreatedBy, CurrentVersion: a.CurrentVersion,
 		CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt, MainURL: s.mainURL(a.Slug),
 	}
@@ -152,6 +153,11 @@ func (s *Server) deploy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	style := q.Get("og_template")
+	if q.Has("og_template") && (!og.ValidTemplate(style) || q.Get("promote") == "0") {
+		fail(w, 400, "bad_request", "分享样式无效或与 promote=0 冲突", "可选 "+strings.Join(og.Templates(), "、")+"，仅在切换主入口时指定")
+		return
+	}
 	a, err := s.Store.AppBySlug(name)
 	if err != nil {
 		s.internal(w, err)
@@ -202,13 +208,17 @@ func (s *Server) deploy(w http.ResponseWriter, r *http.Request) {
 		s.event(r, "app.created", a.ID, map[string]any{"slug": name})
 	}
 	promote := q.Get("promote") != "0"
-	v, err := s.Store.CommitAppVersion(a.ID, layer, summary.Manifest, q.Get("message"), client(r).ID, promote)
+	v, err := s.Store.CommitAppVersionWithTemplate(a.ID, layer, summary.Manifest, q.Get("message"), client(r).ID, promote, style)
 	if err != nil {
 		s.mutationError(w, a, err)
 		return
 	}
-	s.event(r, "app.deployed", a.ID, map[string]any{"version": v.Number, "message": v.Message})
-	s.deployed(w, a, v, summary, promote)
+	detail := map[string]any{"version": v.Number, "message": v.Message}
+	if style != "" {
+		detail["og_template"] = style
+	}
+	s.event(r, "app.deployed", a.ID, detail)
+	s.deployed(w, a, v, summary, promote, style)
 }
 func (s *Server) data(w http.ResponseWriter, r *http.Request) {
 	s.lifecycle.RLock()
@@ -241,7 +251,7 @@ func (s *Server) data(w http.ResponseWriter, r *http.Request) {
 		action = "data.removed"
 	}
 	s.event(r, action, a.ID, map[string]any{"version": v.Number, "dir": dir})
-	s.deployed(w, a, v, summary, true)
+	s.deployed(w, a, v, summary, true, "")
 }
 func (s *Server) mutationError(w http.ResponseWriter, a *store.App, err error) {
 	switch {
@@ -274,7 +284,7 @@ func (s *Server) mutationError(w http.ResponseWriter, a *store.App, err error) {
 		s.internal(w, err)
 	}
 }
-func (s *Server) deployed(w http.ResponseWriter, a *store.App, v *store.Version, summary bundle.Summary, promoted bool) {
+func (s *Server) deployed(w http.ResponseWriter, a *store.App, v *store.Version, summary bundle.Summary, promoted bool, style string) {
 	latest, err := s.Store.AppByID(a.ID)
 	if err != nil {
 		s.internal(w, err)
@@ -289,7 +299,8 @@ func (s *Server) deployed(w http.ResponseWriter, a *store.App, v *store.Version,
 		skipped = []string{}
 	}
 	writeJSON(w, 201, api.DeployResult{
-		App: a.Slug, Version: v.Number, RollbackOf: v.RollbackOf, Preview: v.Preview, Kind: v.Kind, DataDir: v.DataDir,
+		OGTemplate: style,
+		App:        a.Slug, Version: v.Number, RollbackOf: v.RollbackOf, Preview: v.Preview, Kind: v.Kind, DataDir: v.DataDir,
 		Files: summary.Files, Size: summary.Size,
 		VersionURL: fmt.Sprintf("%s@v%d/", strings.TrimSuffix(s.mainURL(a.Slug), "/"), v.Number),
 		MainURL:    s.mainURL(a.Slug), Promoted: promoted, CurrentVersion: latest.CurrentVersion,
