@@ -241,7 +241,7 @@ func ReadShared(prefix []byte) Shared
 - [x] 6. 后台：分享卡片区域、图片地址、保存、App 预览入口、各种提示。
 - [x] 7. API 参数、DTO、CLI 参数、文档和 golden。`docs/json-output.md` 的 `tinyhost pull --json` 一节顺手注明 CLI 尚未提供。
 - [x] 8. 本地用真实浏览器验收桌面和手机宽度、浅色和深色，提交。
-- [ ] 9. 问过用户后发 v0.4.0 并上线。升级前必须有快照。
+- [x] 9. 问过用户后发 v0.4.0 并上线。升级前必须有快照。
 
 步骤 4 只动 `internal/og/**`，可以单独分给一个人。步骤 5–8 共用 `internal/server`、`internal/api` 和文档，由同一个人做，等步骤 4 合入后开始。两部分各用一个 worktree，从本地 master 建，完成后合入本地 master。v0.3.0 的 tag 固定在 4803082，不受影响；合入后 master 带 schema v5，要修补 0.3.x 就从 `v0.3.0` 的 tag 开分支。
 
