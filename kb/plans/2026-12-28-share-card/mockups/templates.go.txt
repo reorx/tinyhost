@@ -1,0 +1,159 @@
+package main
+
+// Prototype only: two extra card templates drawn with the same pure-Go tools.
+
+import (
+	"cmp"
+	"hash/fnv"
+	"image"
+	"image/color"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	xdraw "golang.org/x/image/draw"
+	"golang.org/x/image/font/gofont/gobold"
+	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/font/sfnt"
+)
+
+type look struct {
+	accent color.RGBA
+	icon   image.Image
+}
+
+var palette = []uint32{0xdcebe1, 0xdbe6f3, 0xf4e3d3, 0xe8e0f1, 0xf3e6b8, 0xf0dcdc}
+
+func parseHex(s string) (color.RGBA, bool) {
+	s = strings.TrimPrefix(strings.TrimSpace(s), "#")
+	if len(s) == 3 {
+		s = string([]byte{s[0], s[0], s[1], s[1], s[2], s[2]})
+	}
+	n, err := strconv.ParseUint(s, 16, 32)
+	if err != nil || len(s) != 6 {
+		return color.RGBA{}, false
+	}
+	return color.RGBA{uint8(n >> 16), uint8(n >> 8), uint8(n), 255}, true
+}
+
+func accentFor(theme, seed string) color.RGBA {
+	if c, ok := parseHex(theme); ok {
+		return c
+	}
+	h := fnv.New32a()
+	h.Write([]byte(seed))
+	n := palette[h.Sum32()%uint32(len(palette))]
+	return color.RGBA{uint8(n >> 16), uint8(n >> 8), uint8(n), 255}
+}
+
+func luminance(c color.RGBA) float64 {
+	return (0.2126*float64(c.R) + 0.7152*float64(c.G) + 0.0722*float64(c.B)) / 255
+}
+
+func mix(a, b color.RGBA, t float64) color.RGBA {
+	f := func(x, y uint8) uint8 { return uint8(float64(x)*(1-t) + float64(y)*t) }
+	return color.RGBA{f(a.R, b.R), f(a.G, b.G), f(a.B, b.B), 255}
+}
+
+func inks(bg color.RGBA) (strong, soft color.RGBA) {
+	dark, light := color.RGBA{0x1c, 0x1b, 0x18, 255}, color.RGBA{255, 255, 255, 255}
+	if luminance(bg) > 0.5 {
+		return dark, mix(dark, bg, 0.28)
+	}
+	return light, mix(light, bg, 0.22)
+}
+
+func sized(size float64) pair {
+	var p pair
+	for i, data := range [][]byte{gobold.TTF, chinese} {
+		source, err := opentype.Parse(data)
+		if err != nil {
+			panic(err)
+		}
+		face, err := opentype.NewFace(source, &opentype.FaceOptions{Size: size, DPI: 72})
+		if err != nil {
+			panic(err)
+		}
+		p[i] = typeface{source, face}
+	}
+	return p
+}
+
+var _ *sfnt.Font
+
+func (r *Renderer) drawPoster(c Card, l look) image.Image {
+	dst := image.NewRGBA(image.Rect(0, 0, CardWidth, CardHeight))
+	strong, soft := inks(l.accent)
+	box(dst, dst.Bounds(), 0, image.NewUniform(l.accent))
+	const x, width = 80, 1040
+	face, step := sized(128), 146
+	lines := face.wrap(clean(c.Title, 200), width, 9)
+	if len(lines) > 2 {
+		face, step = sized(88), 106
+		lines = face.wrap(clean(c.Title, 200), width, 3)
+	}
+	for _, ln := range r.fonts.path.wrap(c.DisplayURL, width, 1) {
+		ln.draw(dst, x, 96, image.NewUniform(soft))
+	}
+	y := 128 + step*3/4
+	for _, ln := range lines {
+		ln.draw(dst, x, y, image.NewUniform(strong))
+		y += step
+	}
+	desc := sized(34).wrap(clean(c.Description, 300), width, 2)
+	y += 4
+	for _, ln := range desc {
+		ln.draw(dst, x, y-28, image.NewUniform(soft))
+		y += 48
+	}
+	return dst
+}
+
+func rounded(dst *image.RGBA, rect image.Rectangle, radius int, src image.Image) {
+	scaled := image.NewRGBA(rect)
+	xdraw.CatmullRom.Scale(scaled, rect, src, src.Bounds(), xdraw.Src, nil)
+	mask := image.NewRGBA(rect)
+	box(mask, rect, radius, image.NewUniform(color.White))
+	xdraw.DrawMask(dst, rect, scaled, rect.Min, mask, rect.Min, xdraw.Over)
+}
+
+func (r *Renderer) drawIcon(c Card, l look) image.Image {
+	dst := image.NewRGBA(image.Rect(0, 0, CardWidth, CardHeight))
+	white := color.RGBA{255, 255, 255, 255}
+	bg := l.accent
+	if luminance(bg) > 0.5 {
+		bg = mix(bg, white, 0.55)
+	}
+	strong, soft := inks(bg)
+	box(dst, dst.Bounds(), 0, image.NewUniform(bg))
+	tile := image.Rect(96, 165, 396, 465)
+	if l.icon != nil {
+		rounded(dst, tile, 68, l.icon)
+	} else {
+		box(dst, tile, 68, image.NewUniform(strong))
+		ch, _ := utf8.DecodeRuneInString(strings.TrimLeftFunc(cmp.Or(clean(c.Title, 200), "t"), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }))
+		for _, ln := range sized(170).wrap(string(unicode.ToUpper(ch)), 300, 1) {
+			ln.draw(dst, tile.Min.X+(300-ln.width().Ceil())/2, tile.Min.Y+212, image.NewUniform(bg))
+		}
+	}
+	const x, width = 456, 664
+	title := sized(68).wrap(clean(c.Title, 200), width, 2)
+	desc := sized(30).wrap(clean(c.Description, 300), width, 3)
+	height := 44 + len(title)*80 + 18 + len(desc)*44
+	y := 315 - height/2 + 26
+	for _, ln := range r.fonts.path.wrap(c.DisplayURL, width, 1) {
+		ln.draw(dst, x, y, image.NewUniform(soft))
+	}
+	y += 78
+	for _, ln := range title {
+		ln.draw(dst, x, y, image.NewUniform(strong))
+		y += 80
+	}
+	y -= 14
+	for _, ln := range desc {
+		ln.draw(dst, x, y, image.NewUniform(soft))
+		y += 44
+	}
+	return dst
+}

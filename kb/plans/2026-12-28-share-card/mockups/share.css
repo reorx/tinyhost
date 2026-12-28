@@ -1,0 +1,27 @@
+/* ---------- app detail: share card (mockup of what goes into admin.css) ---------- */
+
+.share { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px 32px; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.share-card { margin: 0; border: 1px solid var(--line-strong); border-radius: 14px; overflow: hidden; background: var(--bg); }
+.share-card img { display: block; width: 100%; aspect-ratio: 1200 / 630; object-fit: cover; }
+.share-card figcaption { padding: 12px 16px 14px; border-top: 1px solid var(--line); }
+.share-site { font-size: 0.8125rem; color: var(--text-3); }
+.share-title { font-weight: 650; overflow-wrap: anywhere; }
+.share-desc { font-size: 0.875rem; color: var(--text-2); overflow-wrap: anywhere; }
+.share-note { margin-top: 10px; }
+.share-side h3 { margin-bottom: 4px; }
+.share-side > .hint { margin-bottom: 12px; }
+.share-options { display: grid; gap: 8px; margin: 0 0 14px; padding: 0; border: 0; }
+.share-options label { position: relative; display: flex; align-items: center; gap: 14px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
+.share-options label:hover { border-color: var(--line-strong); }
+.share-options input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.share-options label:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.share-options label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.share-options img { display: block; width: 124px; aspect-ratio: 1200 / 630; border-radius: 6px; border: 1px solid var(--line); }
+.share-options strong { display: block; font-weight: 600; }
+.share-options .badge { margin-left: 6px; }
+.share-options .share-option-note { font-size: 0.8125rem; color: var(--text-3); line-height: 1.45; display: block; }
+.share-save { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 0.875rem; }
+.share-refresh { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 0.875rem; color: var(--text-2); }
+.share-refresh code { font-size: 0.8125rem; }
+
+@media (max-width: 760px) { .share { grid-template-columns: minmax(0, 1fr); padding: 14px; } }
